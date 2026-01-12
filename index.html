@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>الحرب الأخيرة - نسخة الأموال اللانهائية</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Arial', sans-serif; background-color: #000; }
+        
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            color: white;
+            padding: 20px;
+            box-sizing: border-box;
+            z-index: 10;
+        }
+
+        .hud-top {
+            display: flex;
+            justify-content: space-between;
+            pointer-events: auto;
+        }
+
+        .stat-box {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 15px;
+            border: 2px solid #ffcc00;
+            font-size: 20px;
+            font-weight: bold;
+        }
+
+        #money-display { color: #4caf50; font-size: 24px; }
+
+        #shop-container {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .upgrade-btn {
+            background: linear-gradient(45deg, #ff9800, #ff5722);
+            color: white;
+            border: 2px solid #fff;
+            padding: 10px 15px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+            text-align: center;
+        }
+        .upgrade-btn:active { transform: scale(0.9); }
+        .upgrade-btn span { display: block; font-size: 12px; color: #eee; }
+
+        #start-screen, #game-over-screen {
+            position: absolute;
+            inset: 0;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            text-align: center;
+        }
+
+        .main-btn {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 20px 50px;
+            font-size: 28px;
+            border-radius: 50px;
+            cursor: pointer;
+            margin-top: 20px;
+            box-shadow: 0 0 20px rgba(76, 175, 80, 0.5);
+        }
+
+        #message-box {
+            position: absolute;
+            top: 40%;
+            width: 100%;
+            text-align: center;
+            font-size: 40px;
+            font-weight: bold;
+            display: none;
+            text-shadow: 0 0 10px rgba(0,0,0,1);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <h1 style="color: #ffcc00; font-size: 50px; margin: 0;">الحرب الأخيرة MOD</h1>
+        <p style="color: #00ff00; font-size: 20px;">نسخة الأموال غير المحدودة - كل شيء مجاني!</p>
+        <button class="main-btn" onclick="startGame()">ابدأ المعركة</button>
+    </div>
+
+    <div id="game-over-screen" style="display: none;">
+        <h1 id="result-title" style="font-size: 50px;"></h1>
+        <button class="main-btn" onclick="location.reload()">العب مجدداً</button>
+    </div>
+
+    <div id="ui-layer">
+        <div class="hud-top">
+            <div class="stat-box">💰 الأموال: <span id="money-display">999,999,999</span></div>
+            <div class="stat-box">👥 الجيش: <span id="soldier-count">1</span></div>
+        </div>
+
+        <div id="message-box"></div>
+
+        <div id="shop-container">
+            <div class="upgrade-btn" onclick="buyUpgrade('fireRate')">
+                🔥 سرعة الإطلاق
+                <span id="lvl-fireRate">المستوى: 1</span>
+            </div>
+            <div class="upgrade-btn" onclick="buyUpgrade('damage')">
+                ⚔️ قوة الهجوم
+                <span id="lvl-damage">المستوى: 1</span>
+            </div>
+            <div class="upgrade-btn" onclick="buyUpgrade('speed')">
+                🏃 سرعة الحركة
+                <span id="lvl-speed">المستوى: 1</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, clock;
+        let player, soldiers = [], bullets = [], enemies = [], gates = [];
+        let gameActive = false;
+        let money = 999999999;
+        let stats = { fireRate: 1, damage: 1, speed: 1 };
+        let roadWidth = 10;
+        let levelLength = 600;
+        let playerX = 0;
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a2a3a);
+            
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            const light = new THREE.DirectionalLight(0xffffff, 1);
+            light.position.set(5, 10, 5);
+            light.castShadow = true;
+            scene.add(light);
+            scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+
+            // Ground
+            const roadGeo = new THREE.PlaneGeometry(roadWidth, levelLength);
+            const roadMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+            const road = new THREE.Mesh(roadGeo, roadMat);
+            road.rotation.x = -Math.PI / 2;
+            road.position.z = -levelLength/2 + 5;
+            scene.add(road);
+
+            // Finish Line
+            const finish = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, 5), new THREE.MeshBasicMaterial({color: 0x00ff00}));
+            finish.rotation.x = -Math.PI/2;
+            finish.position.z = -levelLength + 5;
+            scene.add(finish);
+
+            player = new THREE.Group();
+            createSoldierModel(player, 0x00ff00);
+            scene.add(player);
+            soldiers.push(player);
+
+            spawnLevel();
+
+            clock = new THREE.Clock();
+
+            // Input
+            window.addEventListener('mousemove', (e) => {
+                if(gameActive) playerX = ((e.clientX / window.innerWidth) - 0.5) * roadWidth;
+            });
+            window.addEventListener('touchmove', (e) => {
+                if(gameActive) playerX = ((e.touches[0].clientX / window.innerWidth) - 0.5) * roadWidth;
+            });
+
+            animate();
+        }
+
+        function createSoldierModel(group, color) {
+            const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.5, 4, 8), new THREE.MeshStandardMaterial({color}));
+            body.position.y = 0.5;
+            group.add(body);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.2), new THREE.MeshStandardMaterial({color: 0xffdbac}));
+            head.position.y = 1.1;
+            group.add(head);
+            const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.5), new THREE.MeshStandardMaterial({color: 0x000}));
+            gun.position.set(0.2, 0.7, -0.3);
+            group.add(gun);
+        }
+
+        function spawnLevel() {
+            for(let z = -40; z > -levelLength + 50; z -= 50) {
+                // Gates
+                const type = Math.random() > 0.5 ? 'ADD' : 'MULT';
+                const val = type === 'ADD' ? 20 : 3;
+                createGate(z, type, val, -2.5);
+                createGate(z, 'ADD', 10, 2.5);
+
+                // Enemies
+                for(let i=0; i<8; i++) {
+                    const enemy = new THREE.Group();
+                    createSoldierModel(enemy, 0xff0000);
+                    enemy.position.set((Math.random()-0.5)*8, 0, z - 20 - (Math.random()*10));
+                    enemy.userData = { hp: 2 };
+                    scene.add(enemy);
+                    enemies.push(enemy);
+                }
+            }
+        }
+
+        function createGate(z, type, val, x) {
+            const gate = new THREE.Group();
+            const color = type === 'MULT' ? 0xff00ff : 0x00ffff;
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 0.2), new THREE.MeshStandardMaterial({color, transparent: true, opacity: 0.6}));
+            mesh.position.set(x, 2, z);
+            gate.add(mesh);
+            gate.userData = { type, val, x, z };
+            scene.add(gate);
+            gates.push(gate);
+        }
+
+        function buyUpgrade(type) {
+            // الأموال تزداد عند الشراء كما طلبت!
+            money += 500000;
+            stats[type] += 1;
+            updateUI();
+            
+            // تأثير بصري للترقية
+            const box = document.getElementById('message-box');
+            box.style.display = 'block';
+            box.innerText = "تمت الترقية مجاناً! 🚀";
+            box.style.color = "#ffcc00";
+            setTimeout(() => box.style.display = 'none', 1000);
+        }
+
+        function updateUI() {
+            document.getElementById('money-display').innerText = money.toLocaleString();
+            document.getElementById('soldier-count').innerText = soldiers.length;
+            document.getElementById('lvl-fireRate').innerText = "المستوى: " + stats.fireRate;
+            document.getElementById('lvl-damage').innerText = "المستوى: " + stats.damage;
+            document.getElementById('lvl-speed').innerText = "المستوى: " + stats.speed;
+        }
+
+        let shootTimer = 0;
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            if(gameActive) {
+                // Movement
+                const moveSpeed = 0.15 + (stats.speed * 0.02);
+                player.position.z -= moveSpeed;
+                player.position.x += (playerX - player.position.x) * 0.1;
+                player.position.x = Math.max(-4, Math.min(4, player.position.x));
+
+                // Camera
+                camera.position.set(player.position.x, 6, player.position.z + 10);
+                camera.lookAt(player.position.x, 0, player.position.z - 5);
+
+                // Soldiers formation
+                for(let i=1; i<soldiers.length; i++) {
+                    const row = Math.floor(i/5);
+                    const col = i%5 - 2;
+                    const tx = player.position.x + (col * 0.7);
+                    const tz = player.position.z + (row * 0.8) + 1;
+                    soldiers[i].position.x += (tx - soldiers[i].position.x) * 0.1;
+                    soldiers[i].position.z += (tz - soldiers[i].position.z) * 0.1;
+                }
+
+                // Shooting
+                shootTimer += delta;
+                const fireDelay = Math.max(0.05, 0.4 - (stats.fireRate * 0.03));
+                if(shootTimer > fireDelay) {
+                    soldiers.forEach(s => {
+                        const b = new THREE.Mesh(new THREE.SphereGeometry(0.15), new THREE.MeshBasicMaterial({color: 0xffff00}));
+                        b.position.copy(s.position);
+                        b.position.y = 0.7;
+                        b.userData = { life: 2 };
+                        scene.add(b);
+                        bullets.push(b);
+                    });
+                    shootTimer = 0;
+                }
+
+                // Bullets logic
+                for(let i=bullets.length-1; i>=0; i--) {
+                    bullets[i].position.z -= 0.6;
+                    if(bullets[i].position.z < player.position.z - 30) {
+                        scene.remove(bullets[i]);
+                        bullets.splice(i, 1);
+                        continue;
+                    }
+                    // Hit detection
+                    for(let j=enemies.length-1; j>=0; j--) {
+                        if(bullets[i] && bullets[i].position.distanceTo(enemies[j].position) < 0.8) {
+                            enemies[j].userData.hp -= stats.damage;
+                            scene.remove(bullets[i]);
+                            bullets.splice(i, 1);
+                            if(enemies[j].userData.hp <= 0) {
+                                money += 10000; // مال إضافي عند القتل
+                                scene.remove(enemies[j]);
+                                enemies.splice(j, 1);
+                                updateUI();
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                // Gate collision
+                for(let i=gates.length-1; i>=0; i--) {
+                    if(Math.abs(player.position.z - gates[i].userData.z) < 0.5 && Math.abs(player.position.x - gates[i].userData.x) < 2) {
+                        applyGate(gates[i].userData.type, gates[i].userData.val);
+                        const targetZ = gates[i].userData.z;
+                        gates = gates.filter(g => {
+                            if(g.userData.z === targetZ) { scene.remove(g); return false; }
+                            return true;
+                        });
+                        break;
+                    }
+                }
+
+                // Win
+                if(player.position.z < -levelLength + 10) endGame(true);
+                // Lose
+                if(soldiers.length === 0) endGame(false);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function applyGate(type, val) {
+            let count = type === 'ADD' ? val : (soldiers.length * val) - soldiers.length;
+            count = Math.min(count, 100 - soldiers.length); // Max 100 units
+            for(let i=0; i<count; i++) {
+                const s = new THREE.Group();
+                createSoldierModel(s, 0x00ff00);
+                s.position.copy(player.position);
+                scene.add(s);
+                soldiers.push(s);
+            }
+            updateUI();
+        }
+
+        function startGame() {
+            document.getElementById('start-screen').style.display = 'none';
+            gameActive = true;
+            updateUI();
+        }
+
+        function endGame(win) {
+            gameActive = false;
+            document.getElementById('game-over-screen').style.display = 'flex';
+            const title = document.getElementById('result-title');
+            title.innerText = win ? "إنتصار ساحق! 🏆" : "خسرت المعركة! ❌";
+            title.style.color = win ? "#4CAF50" : "#f44336";
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
+
+  
